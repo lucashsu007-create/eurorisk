@@ -1,0 +1,92 @@
+# EuroRisk: the one config file. Every command reads only this file.
+# Decision references (D1..D12) point to DECISIONS.md.
+
+[run]
+seed = 20261203            # historical VaR is deterministic; seed fixed for any later random step
+
+[paths]
+raw_dir = "data/raw"                 # raw ECB downloads, one folder per fetch date (gitignored)
+snapshot_dir = "data/snapshot"       # committed CSV snapshot of Svensson parameters (D11)
+db = "data/eurorisk.sqlite"          # derived; rebuilt by `eurorisk all` (gitignored)
+
+[ecb]
+base_url = "https://data-api.ecb.europa.eu/service/data/YC"
+key_prefix = "B.U2.EUR.4F"           # business-daily, euro area, EUR, ECB
+model = "SV_C_YM"                    # Svensson, continuous compounding, yield error minimisation
+curves = ["G_N_A", "G_N_C"]          # D1: AAA and all-government, both stored
+params = ["BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2"]
+spot_tenors_y = [1, 2, 5, 10, 20, 30]  # published spot rates (SR_), validation only
+par_tenors_y = [2, 5, 10, 30]          # published par yields (PY_), validation only
+start_date = "2004-09-06"            # first observation of the YC dataset
+overlap_days = 10                    # re-fetch window on each update (catches revisions)
+timeout_s = 120
+retries = 3
+
+[curve]
+pricing_curve = "G_N_A"              # D1: price off AAA
+
+[conventions]                        # D2: full market standard
+calendar = "TARGET"
+business_day_rule = "modified_following"
+settlement_days = 2                  # bonds T+2 settlement, swaps T+2 spot start
+bond_coupon_freq = 1                 # euro government bonds: annual coupons
+bond_day_count = "ACT/ACT-ICMA"
+swap_fixed_freq = 1
+swap_fixed_day_count = "30/360"
+swap_float_freq = 2                  # 6M EURIBOR, single curve
+swap_float_day_count = "ACT/360"
+
+[portfolio]                          # D3: monthly roll into new par instruments
+roll = "monthly"                     # "monthly" or "daily"
+
+[[portfolio.positions]]
+id = "BOND_2Y"
+kind = "bond"
+tenor_y = 2
+notional = 10_000_000
+
+[[portfolio.positions]]
+id = "BOND_5Y"
+kind = "bond"
+tenor_y = 5
+notional = 10_000_000
+
+[[portfolio.positions]]
+id = "BOND_10Y"
+kind = "bond"
+tenor_y = 10
+notional = 10_000_000
+
+[[portfolio.positions]]
+id = "BOND_30Y"
+kind = "bond"
+tenor_y = 30
+notional = 5_000_000
+
+[[portfolio.positions]]
+id = "SWAP_10Y"
+kind = "swap"
+tenor_y = 10
+notional = 15_000_000
+direction = "pay_fixed"              # D4: pay fixed, fixed notional (partial hedge)
+
+[risk]
+bump_bp = 1.0
+key_tenors_y = [2, 5, 10, 30]        # D8: triangular zero-rate bumps, flat outside 2y and 30y
+
+[var]
+confidence = 0.99
+window = 500                         # D7
+sensitivity_windows = [250, 1000]    # D7: reported in the backtest table only
+scenario_grid_y = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30]  # D5
+carry = true                         # D9: P&L and scenarios both age one business day
+
+[backtest]
+alpha = 0.05
+periods = [                          # D10: full history plus sub-periods
+    { name = "2006-07 pre-crisis", start = "2006-01-01", end = "2007-12-31" },
+    { name = "2008-09 financial crisis", start = "2008-01-01", end = "2009-12-31" },
+    { name = "2010-12 euro crisis", start = "2010-01-01", end = "2012-12-31" },
+    { name = "2013-21 low and negative rates", start = "2013-01-01", end = "2021-12-31" },
+    { name = "2022- hikes and after", start = "2022-01-01", end = "2099-12-31" },
+]

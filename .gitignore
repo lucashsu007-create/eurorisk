@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Data: raw downloads and the derived database are rebuilt by `eurorisk all` (D11)
+data/raw/
+data/*.sqlite
+data/*.sqlite-*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+.streamlit/secrets.toml
