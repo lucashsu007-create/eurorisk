@@ -62,7 +62,81 @@ CREATE TABLE IF NOT EXISTS data_quality (  -- D13
     usable         INTEGER NOT NULL,       -- 1 = used for pricing
     PRIMARY KEY (date, curve_id)
 );
+
+CREATE TABLE IF NOT EXISTS instruments (   -- every instrument struck at a roll date (D3)
+    instrument_id TEXT PRIMARY KEY,        -- <position>_<trade date>
+    position_id   TEXT NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('bond', 'swap')),
+    notional      REAL NOT NULL,
+    rate          REAL NOT NULL,           -- bond coupon / swap fixed rate, decimal
+    float_fixing  REAL,                    -- swap: first 6M fixing, decimal
+    trade_date    TEXT,
+    start_date    TEXT NOT NULL,           -- bond issue (settlement) / swap spot start
+    maturity_date TEXT NOT NULL,
+    direction     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS positions (
+    date          TEXT NOT NULL,
+    instrument_id TEXT NOT NULL,
+    quantity      REAL NOT NULL,
+    PRIMARY KEY (date, instrument_id)
+);
+
+CREATE TABLE IF NOT EXISTS valuations (    -- EUR; prices per 100 at T+2 settlement
+    date          TEXT NOT NULL,
+    instrument_id TEXT NOT NULL,
+    position_id   TEXT NOT NULL,
+    pv            REAL NOT NULL,
+    dirty_price   REAL,
+    clean_price   REAL,
+    accrued       REAL,
+    dv01          REAL NOT NULL,           -- EUR per bp, > 0 = loses when rates rise
+    PRIMARY KEY (date, instrument_id)
+);
+
+CREATE TABLE IF NOT EXISTS key_rate_risk (  -- D8; instrument_id 'PORTFOLIO' = sum
+    date          TEXT NOT NULL,
+    instrument_id TEXT NOT NULL,
+    key_tenor_y   REAL NOT NULL,
+    kr01          REAL NOT NULL,
+    PRIMARY KEY (date, instrument_id, key_tenor_y)
+);
+
+CREATE TABLE IF NOT EXISTS risk_results (   -- one row per date and VaR window
+    date           TEXT NOT NULL,
+    window         INTEGER NOT NULL,
+    portfolio_pv   REAL NOT NULL,
+    dv01           REAL NOT NULL,
+    var_99         REAL NOT NULL,          -- positive loss, EUR
+    carry          REAL NOT NULL,          -- scenario P&L with no curve move
+    pnl_next       REAL,                   -- realised next-day P&L (NULL on the last date)
+    exceedance     INTEGER,                -- 1 if pnl_next < -var_99
+    scenarios_from TEXT NOT NULL,          -- end date of the oldest curve change used
+    scenarios_to   TEXT NOT NULL,          -- end date of the newest one (= date: no look-ahead)
+    PRIMARY KEY (date, window)
+);
+
+CREATE TABLE IF NOT EXISTS backtest_results (
+    window     INTEGER NOT NULL,
+    period     TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date   TEXT NOT NULL,
+    n          INTEGER NOT NULL,
+    x          INTEGER NOT NULL,
+    expected   REAL NOT NULL,
+    lr_pof     REAL NOT NULL,
+    p_pof      REAL NOT NULL,
+    lr_ind     REAL NOT NULL,
+    p_ind      REAL NOT NULL,
+    lr_cc      REAL NOT NULL,
+    p_cc       REAL NOT NULL,
+    PRIMARY KEY (window, period)
+);
 """
+
+DERIVED_TABLES = ("data_quality", "instruments", "positions", "valuations", "key_rate_risk",
+                  "risk_results", "backtest_results")
 
 SOURCE_TABLES = ("raw_downloads", "curve_params", "ecb_rates")
 

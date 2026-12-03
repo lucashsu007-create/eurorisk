@@ -52,7 +52,35 @@ def fig_curves(conn: sqlite3.Connection) -> Path:
     return path
 
 
-FIGURES = {"curves": fig_curves}
+def fig_var(conn: sqlite3.Connection, window: int = 500) -> Path:
+    r = pd.read_sql("SELECT date, var_99, pnl_next, exceedance FROM risk_results WHERE window = ? "
+                    "AND pnl_next IS NOT NULL ORDER BY date", conn, params=(window,))
+    r["date"] = pd.to_datetime(r["date"])
+    cfg = load_config()
+    fig, ax = plt.subplots(figsize=(10, 4.2), dpi=150)
+    for k, p in enumerate(cfg.periods):
+        if k % 2 == 0:
+            end = min(pd.Timestamp(p.end), r["date"].max())
+            ax.axvspan(pd.Timestamp(p.start), end, color="#efe8dc", lw=0)
+    ax.vlines(r["date"], 0, r["pnl_next"] / 1e3, color="#9c968b", lw=0.4, label="next-day P&L")
+    ax.plot(r["date"], -r["var_99"] / 1e3, color="#171714", lw=1.0, label=f"−VaR 99% ({window} days)")
+    hit = r[r["exceedance"] == 1]
+    ax.plot(hit["date"], hit["pnl_next"] / 1e3, "o", color="#c2551a", ms=3.5,
+            label=f"exceedance ({len(hit)})")
+    ax.axhline(0, color="grey", lw=0.5)
+    ax.set_ylabel("EUR thousand")
+    ax.set_title(f"One-day 99% historical VaR against next-day P&L, AAA curve, {window}-day window\n"
+                 "shaded: backtest sub-periods", fontsize=10)
+    ax.legend(fontsize=8, loc="upper left", ncol=3)
+    ax.grid(alpha=0.25)
+    fig.tight_layout()
+    path = OUT / f"var_backtest_{window}.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+FIGURES = {"curves": fig_curves, "var": fig_var}
 
 
 def main(names: list[str]) -> None:
@@ -64,4 +92,3 @@ def main(names: list[str]) -> None:
 
 if __name__ == "__main__":
     main(sys.argv[1:])
-    _ = pd  # pandas is used through db helpers
