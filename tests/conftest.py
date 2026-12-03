@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
+from eurorisk import dates as dt
 from eurorisk.config import load_config
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -37,3 +40,20 @@ def ecb_sample_long() -> pd.DataFrame:
     from eurorisk.ecb import parse_csv
 
     return parse_csv(ECB_SAMPLE.read_bytes())
+
+
+def synthetic_params(n_days: int, seed: int) -> pd.DataFrame:
+    """Random-walk Svensson betas on TARGET days (taus fixed), seeded from the config seed."""
+    days, d = [], date(2019, 1, 2)
+    while len(days) < n_days:
+        if dt.is_business_day(d):
+            days.append(d)
+        d += timedelta(days=1)
+    rng = np.random.default_rng(seed)
+    base = np.array([2.0, -1.0, 1.0, 1.5])
+    betas = base + np.cumsum(rng.normal(0.0, 0.03, size=(n_days, 4)), axis=0)
+    return pd.DataFrame({
+        "date": [x.isoformat() for x in days], "curve_id": "G_N_A",
+        "beta0": betas[:, 0], "beta1": betas[:, 1], "beta2": betas[:, 2], "beta3": betas[:, 3],
+        "tau1": 1.5, "tau2": 10.0,
+    })

@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import dataclasses
-from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eurorisk import dates as dt
 from eurorisk.build import build_history
 from eurorisk.config import load_config
 from eurorisk.var import interp_matrix, var_from_pnl
+
+from .conftest import synthetic_params
 
 CFG = load_config()
 
@@ -32,23 +32,6 @@ def test_interp_matrix_matches_np_interp():
     np.testing.assert_allclose(interp_matrix(grid, x) @ vals, np.interp(x, grid, vals), atol=1e-15)
 
 
-def _synthetic_params(n_days: int, seed: int) -> pd.DataFrame:
-    """Random-walk Svensson betas on TARGET days (taus fixed), seeded from the config seed."""
-    days, d = [], date(2019, 1, 2)
-    while len(days) < n_days:
-        if dt.is_business_day(d):
-            days.append(d)
-        d += timedelta(days=1)
-    rng = np.random.default_rng(seed)
-    base = np.array([2.0, -1.0, 1.0, 1.5])
-    betas = base + np.cumsum(rng.normal(0.0, 0.03, size=(n_days, 4)), axis=0)
-    return pd.DataFrame({
-        "date": [x.isoformat() for x in days], "curve_id": "G_N_A",
-        "beta0": betas[:, 0], "beta1": betas[:, 1], "beta2": betas[:, 2], "beta3": betas[:, 3],
-        "tau1": 1.5, "tau2": 10.0,
-    })
-
-
 @pytest.fixture(scope="module")
 def small_cfg():
     return dataclasses.replace(CFG, window=40, sensitivity_windows=(20, 60))
@@ -57,7 +40,7 @@ def small_cfg():
 def test_var_uses_no_data_after_its_date(small_cfg):
     """Required test: VaR(t) depends only on curves up to t. Overwrite every curve after t with
     different values; VaR on and before t must not change, and each VaR's scenarios end by t."""
-    params = _synthetic_params(220, seed=small_cfg.seed)
+    params = synthetic_params(220, seed=small_cfg.seed)
     cut = 150
     t_cut = params["date"].iloc[cut]
     altered = params.copy()
@@ -83,7 +66,7 @@ def test_var_uses_no_data_after_its_date(small_cfg):
 
 
 def test_windows_start_when_enough_history(small_cfg):
-    params = _synthetic_params(120, seed=small_cfg.seed)
+    params = synthetic_params(120, seed=small_cfg.seed)
     r = build_history(small_cfg, params)["risk_results"]
     first = r.groupby("window")["date"].min()
     dates = list(params["date"])
@@ -92,7 +75,7 @@ def test_windows_start_when_enough_history(small_cfg):
 
 
 def test_constant_curve_gives_carry_only_pnl(small_cfg):
-    params = _synthetic_params(80, seed=small_cfg.seed)
+    params = synthetic_params(80, seed=small_cfg.seed)
     params[["beta0", "beta1", "beta2", "beta3"]] = [2.0, -1.0, 1.0, 1.5]
     out = build_history(small_cfg, params)
     r = out["risk_results"]
