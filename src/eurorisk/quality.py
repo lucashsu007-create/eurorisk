@@ -25,3 +25,28 @@ def check_spot_rates(params: pd.DataFrame, spot: pd.DataFrame, *, max_error_bp: 
     out["n_compared"] = out["n_compared"].fillna(0).astype(int)
     out["usable"] = (out["n_compared"] == 0) | (out["max_abs_err_bp"] <= max_error_bp)
     return out.reset_index(drop=True)
+
+
+def apply_exclusions(q: pd.DataFrame, inherited: pd.DataFrame | None) -> pd.DataFrame:
+    """Mark as unusable the dates on the inherited exclusion list that this run could not check.
+
+    The list is committed with the snapshot, so an offline build (no published spot rates stored)
+    still drops the bad days. A date this run can check is decided by the check itself.
+    """
+    if inherited is None or inherited.empty:
+        return q
+    out = q.copy()
+    m = out[KEYS].merge(inherited[[*KEYS, "max_abs_err_bp"]], on=KEYS, how="left")
+    hit = (out["n_compared"] == 0).to_numpy() & m["max_abs_err_bp"].notna().to_numpy()
+    out.loc[hit, "usable"] = False
+    out.loc[hit, "max_abs_err_bp"] = m.loc[hit, "max_abs_err_bp"].to_numpy()
+    return out
+
+
+def exclusions_to_keep(q: pd.DataFrame, inherited: pd.DataFrame | None) -> pd.DataFrame:
+    """The exclusion list to commit: every unusable date, plus inherited ones this run did not see."""
+    bad = q.loc[~q["usable"].astype(bool), [*KEYS, "max_abs_err_bp"]]
+    if inherited is not None and not inherited.empty:
+        seen = inherited[KEYS].merge(q[KEYS], on=KEYS, how="left", indicator=True)["_merge"] == "both"
+        bad = pd.concat([bad, inherited.loc[~seen.to_numpy(), [*KEYS, "max_abs_err_bp"]]])
+    return bad.sort_values(KEYS).reset_index(drop=True)

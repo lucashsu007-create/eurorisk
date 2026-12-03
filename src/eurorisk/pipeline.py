@@ -18,7 +18,7 @@ from eurorisk import db, ecb
 from eurorisk.backtest import backtest_table
 from eurorisk.build import build_history
 from eurorisk.config import DEFAULT_CONFIG, Config, load_config
-from eurorisk.quality import check_spot_rates
+from eurorisk.quality import apply_exclusions, check_spot_rates, exclusions_to_keep
 
 log = logging.getLogger("eurorisk")
 
@@ -45,7 +45,15 @@ def cmd_build(cfg: Config) -> None:
             raise SystemExit("build: no curve data; run `eurorisk update` first")
         spot = pd.read_sql("SELECT date, curve_id, tenor_y, rate_pct FROM ecb_rates WHERE kind = 'SR'", conn)
         q = check_spot_rates(params_all, spot, max_error_bp=cfg.max_spot_error_bp)
+        unchecked = int(((q["n_compared"] == 0) & (q["curve_id"] == cfg.pricing_curve)).sum())
+        inherited = db.read_quality_exclusions(cfg.snapshot_dir)
+        if unchecked:
+            log.warning("%d %s dates have no published spot rates to check against; the snapshot's "
+                        "exclusion list (%d dates) is applied to them", unchecked, cfg.pricing_curve,
+                        0 if inherited is None else len(inherited))
+        q = apply_exclusions(q, inherited)
         db.replace_rows(conn, "data_quality", q.assign(usable=q["usable"].astype(int)))
+        db.export_quality_exclusions(exclusions_to_keep(q, inherited), cfg.snapshot_dir)
         dropped = q[(~q["usable"]) & (q["curve_id"] == cfg.pricing_curve)]["date"].tolist()
         log.info("data quality: %d dates checked, dropped from %s: %s", len(q), cfg.pricing_curve, dropped)
 
