@@ -115,9 +115,14 @@ Format: **Options** (first = proposed recommendation) → **Choice** → **Reaso
 
 - **Options:** (a) public repo + project card on the site; (b) plus a hosted Streamlit app;
   (c) plus a static results page.
-- **Choice:** (a).
+- **Choice:** (a) on 2026-12-03; **revised the same day** (see below).
 - **Reason:** not given; accepted the trade-off: no server to keep alive; the README carries the results.
-- **Where:** `lucas-hsu-site-github/src/data/projects.ts` (separate PR).
+- **Revision (2026-12-03):** Lucas asked for a UI on the website. New options: (a) a `/work/eurorisk/`
+  case study in the site's editorial pattern plus an interactive static explorer at `/eurorisk/`;
+  (b) case study only, static charts; (c) keep card only. **Choice:** (a). Reason: not given; accepted the
+  trade-off: same pattern as the site's Toolkit and Gaia Logbook pages, at the cost of about 4–5 h more.
+- **Where:** `lucas-hsu-site-github`: `src/data/projects.ts`, `src/pages/work/eurorisk.astro`,
+  `src/pages/eurorisk.astro`, `public/eurorisk-app/` (synced), via a PR.
 
 ## D13 — Days where the ECB parameters miss the ECB's own spot rates (2026-12-03)
 
@@ -134,3 +139,29 @@ Format: **Options** (first = proposed recommendation) → **Choice** → **Reaso
 - **Reason:** not given; accepted the trade-off: one daily step becomes a two-day step once, instead of
   two false moves; the curve stays the ECB's own on every date that is used.
 - **Where:** `config.toml` `[quality] max_spot_error_bp`, `src/eurorisk/quality.py`, table `data_quality`.
+
+## D14 — How the website explorer is built (2026-12-03)
+
+- **Options:** (a) EuroRisk exports static JSON plus a plain JS/SVG app, synced into the site's `public/`
+  with `SOURCE.txt` and a content hash; (b) an Astro page with a React chart island; (c) host the
+  Streamlit app on a server and link or frame it.
+- **Choice:** (a).
+- **Reason:** not given; accepted the trade-off: no new dependency, no server, simple CSP; the site has no
+  application server by design. The Streamlit dashboard stays as the local tool.
+- **Where:** `tools/export_site.py`, `site/` (EuroRisk repo) → `public/eurorisk-app/` (site repo).
+
+## D15 — Look of the case study and explorer (2026-12-03)
+
+- **Options:** (a) the site's editorial tokens (paper `#f4f0e8`, Newsreader / Instrument Sans / IBM Plex
+  Mono, accent `#1747b8`); (b) an own darker "risk desk" world inside the site frame.
+- **Choice:** (a).
+- **Reason:** not given; accepted the trade-off: one visual system across the site, calm and readable
+  for a reviewer; less distinct identity than a separate world.
+
+## D16 — Homepage placement (2026-12-03)
+
+- **Options:** (a) `featured: "secondary"`; (b) `featured: "primary"` (first, moves Gaia Logbook down);
+  (c) `featured: "archive"` (Work page only).
+- **Choice:** (a).
+- **Reason:** not given; accepted the trade-off: visible on the homepage without moving Gaia Logbook,
+  which stays first for now; EuroRisk can be promoted later.
