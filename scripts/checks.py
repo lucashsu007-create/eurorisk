@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import sqlite3
 
-import numpy as np
 import pandas as pd
 
 from eurorisk import db
+from eurorisk.analysis import pnl_explain
 from eurorisk.config import load_config
 from eurorisk.curve import SvenssonParams, svensson_zero_pct
-from eurorisk.var import zero_grid_history
 
 
 def ecb_consistency(conn: sqlite3.Connection) -> None:
@@ -32,30 +31,17 @@ def ecb_consistency(conn: sqlite3.Connection) -> None:
     print(by_day[by_day > 0.01].round(3).to_string())
 
 
-def pnl_explain(conn: sqlite3.Connection, curve_id: str, window: int) -> None:
-    r = pd.read_sql("SELECT date, pnl_next, carry FROM risk_results WHERE window = ?", conn,
-                    params=(window,)).set_index("date")
-    kr = pd.read_sql("SELECT date, key_tenor_y, kr01 FROM key_rate_risk WHERE instrument_id = 'PORTFOLIO'",
-                     conn).pivot(index="date", columns="key_tenor_y", values="kr01")
-    keys = list(kr.columns)
-    kr.columns = [f"kr_{k:g}" for k in keys]
-    params = db.read_pricing_params(conn, curve_id)
-    z = pd.DataFrame(zero_grid_history(params, np.asarray(keys, dtype=float)), index=params["date"],
-                     columns=[f"dz_{k:g}" for k in keys])
-    dz_bp = (z.shift(-1) - z) * 1e4  # to the next data date, as the realised P&L
-    m = r.join(kr).join(dz_bp).dropna()
-    pred = -sum(m[f"kr_{k:g}"] * m[f"dz_{k:g}"] for k in keys)
-    act = m["pnl_next"] - m["carry"]
-    resid = act - pred
-    print(f"2. P&L explain ({window}-day rows, {len(m):,} days): R^2 = {1 - resid.var() / act.var():.4f}; "
-          f"residual std EUR {resid.std():,.0f} vs P&L std EUR {act.std():,.0f}")
+def report_pnl_explain(conn: sqlite3.Connection, curve_id: str, window: int) -> None:
+    e = pnl_explain(conn, curve_id, window)
+    print(f"2. P&L explain ({window}-day rows, {e.days:,} days): R^2 = {e.r2:.4f}; "
+          f"residual std EUR {e.residual_std:,.0f} vs P&L std EUR {e.pnl_std:,.0f}")
 
 
 def main() -> None:
     cfg = load_config()
     with sqlite3.connect(cfg.db) as conn:
         ecb_consistency(conn)
-        pnl_explain(conn, cfg.pricing_curve, cfg.window)
+        report_pnl_explain(conn, cfg.pricing_curve, cfg.window)
 
 
 if __name__ == "__main__":

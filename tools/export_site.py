@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from eurorisk import db  # noqa: E402
+from eurorisk.analysis import pnl_explain  # noqa: E402
 from eurorisk.config import load_config  # noqa: E402
 
 SITE = ROOT / "site"
@@ -201,6 +202,7 @@ def export_data(conn: sqlite3.Connection, out: Path) -> dict:
         "days": len(curve_dates),
         "first_date": curve_dates[0],
         "excluded": meta["excluded"],
+        "pnl_explain_r2": round(pnl_explain(conn, cfg.pricing_curve, cfg.window).r2, 4),
     }
     _dump(latest, out / "latest.json")
     return meta
