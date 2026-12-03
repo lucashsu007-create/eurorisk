@@ -51,9 +51,41 @@ CREATE TABLE IF NOT EXISTS ecb_rates (    -- published rates, used for validatio
     download_id INTEGER REFERENCES raw_downloads(download_id),
     PRIMARY KEY (date, curve_id, kind, tenor_y)
 );
+
+-- Derived tables: emptied and rebuilt by `eurorisk build`.
+
+CREATE TABLE IF NOT EXISTS data_quality (  -- D13
+    date           TEXT NOT NULL,
+    curve_id       TEXT NOT NULL,
+    n_compared     INTEGER NOT NULL,       -- published spot rates compared
+    max_abs_err_bp REAL,                   -- NULL when nothing to compare
+    usable         INTEGER NOT NULL,       -- 1 = used for pricing
+    PRIMARY KEY (date, curve_id)
+);
 """
 
 SOURCE_TABLES = ("raw_downloads", "curve_params", "ecb_rates")
+
+
+def replace_rows(conn: sqlite3.Connection, table: str, df: pd.DataFrame) -> int:
+    """Empty a derived table and insert the frame (columns must match table columns)."""
+    cols = list(df.columns)
+    conn.execute(f"DELETE FROM {table}")  # noqa: S608 - table names are internal constants
+    sql = f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"  # noqa: S608
+    records = [tuple(None if pd.isna(v) else v for v in row) for row in df.itertuples(index=False)]
+    conn.executemany(sql, records)
+    return len(records)
+
+
+def read_pricing_params(conn: sqlite3.Connection, curve_id: str) -> pd.DataFrame:
+    """Svensson parameters for the dates that passed the data-quality check (D13)."""
+    return pd.read_sql(
+        "SELECT p.date, p.curve_id, " + ", ".join(f"p.{c}" for c in PARAM_COLS) + " "
+        "FROM curve_params p LEFT JOIN data_quality q USING (date, curve_id) "
+        "WHERE p.curve_id = ? AND COALESCE(q.usable, 1) = 1 ORDER BY p.date",
+        conn,
+        params=(curve_id,),
+    )
 
 
 @contextmanager

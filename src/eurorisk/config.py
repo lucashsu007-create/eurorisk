@@ -66,6 +66,7 @@ class Config:
     db: Path
     ecb: EcbConfig
     pricing_curve: str
+    max_spot_error_bp: float
     conventions: Conventions
     roll: str
     positions: tuple[PositionSpec, ...]
@@ -120,6 +121,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
         db=root / raw["paths"]["db"],
         ecb=ecb,
         pricing_curve=raw["curve"]["pricing_curve"],
+        max_spot_error_bp=float(raw["quality"]["max_spot_error_bp"]),
         conventions=conv,
         roll=raw["portfolio"]["roll"],
         positions=positions,

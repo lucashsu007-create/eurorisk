@@ -118,3 +118,19 @@ Format: **Options** (first = proposed recommendation) → **Choice** → **Reaso
 - **Choice:** (a).
 - **Reason:** not given; accepted the trade-off: no server to keep alive; the README carries the results.
 - **Where:** `lucas-hsu-site-github/src/data/projects.ts` (separate PR).
+
+## D13 — Days where the ECB parameters miss the ECB's own spot rates (2026-12-03)
+
+- **Finding:** rebuilt zero rates were compared with all 68,244 published spot rates (2004-09-06 to
+  2026-12-02). All-government curve: max error 1e-10 pp. AAA curve: 2022-06-23 misses by up to 5.6 bp
+  (30y) and 3.8 bp (20y); 2007-05-23 to 2007-05-28 miss by at most 0.006 bp; every other day < 1e-8 pp.
+  On 2022-06-23 BETA0 is published with 8 decimals (others 15+); a refit of BETA0 and BETA1 alone still
+  leaves 2.9 bp, so more than one parameter is inconsistent. Unchanged, the day gives two false 30y moves
+  (about −13 bp, then +10 bp) in the P&L, the backtest and 500 days of VaR scenarios.
+- **Options:** (a) a daily check stores the max error per date in `data_quality`; dates above a threshold
+  (0.1 bp) leave the pricing history; (b) keep every date, flag only; (c) refit all six parameters to the
+  published spot rates and par yields on flagged dates.
+- **Choice:** (a).
+- **Reason:** not given; accepted the trade-off: one daily step becomes a two-day step once, instead of
+  two false moves; the curve stays the ECB's own on every date that is used.
+- **Where:** `config.toml` `[quality] max_spot_error_bp`, `src/eurorisk/quality.py`, table `data_quality`.

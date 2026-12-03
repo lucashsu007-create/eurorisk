@@ -25,6 +25,9 @@ retries = 3
 [curve]
 pricing_curve = "G_N_A"              # D1: price off AAA
 
+[quality]                            # D13: drop dates whose parameters miss the ECB's own spot rates
+max_spot_error_bp = 0.1
+
 [conventions]                        # D2: full market standard
 calendar = "TARGET"
 business_day_rule = "modified_following"
