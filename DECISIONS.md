@@ -165,3 +165,14 @@ Format: **Options** (first = proposed recommendation) → **Choice** → **Reaso
 - **Choice:** (a).
 - **Reason:** not given; accepted the trade-off: visible on the homepage without moving Gaia Logbook,
   which stays first for now; EuroRisk can be promoted later.
+
+## D17 — Explorer layout (2026-12-03)
+
+- **Options** (drawn on the Claude Design canvas): (a) plan A, a desk grid: every panel for one day on
+  one screen; (b) plan B, a reading column: a daily risk note generated from the data, one sentence
+  headline and one chart for each section, the 22-year timeline at the end to pick another day.
+- **Choice:** (b) — not the proposed default order (A was drawn first).
+- **Reason:** not given; accepted the trade-off: easier to read for a reviewer who is not on a desk,
+  at the cost of less information on one screen. The positions table moves into a "Show the five
+  positions" disclosure.
+- **Where:** `/eurorisk/` on the site; layout from canvas artboard "Plan B".
