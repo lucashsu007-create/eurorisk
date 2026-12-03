@@ -148,8 +148,8 @@ Format: **Options** (first = proposed recommendation) → **Choice** → **Reaso
 - **Choice:** (a).
 - **Reason:** not given; accepted the trade-off: no new dependency, no server, simple CSP; the site has no
   application server by design. The Streamlit dashboard stays as the local tool.
-- **Where (planned, website step):** `tools/export_site.py`, `site/` (EuroRisk repo) →
-  `public/eurorisk-app/` (site repo). Not built yet.
+- **Where:** `tools/export_site.py` and `site/` (app.js, charts.js, util.js, app.css) in this repo →
+  `public/eurorisk-app/` in the site repo, with `SOURCE.txt` (commit and content hash).
 
 ## D15 — Look of the case study and explorer (2026-12-03)
 

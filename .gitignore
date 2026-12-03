@@ -18,3 +18,4 @@ data/*.sqlite-*
 .idea/
 .DS_Store
 .streamlit/secrets.toml
+site/data/

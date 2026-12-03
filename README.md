@@ -22,7 +22,7 @@ Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 and the depen
 ```bash
 make all     # fetch new ECB days, rebuild every table (about 30 s from a fresh clone)
 make app     # Streamlit dashboard on http://localhost:8501
-make test    # 119 tests, offline
+make test    # 119 Python tests + 8 JavaScript tests, offline
 ```
 
 `make all` runs `eurorisk update` then `eurorisk build`. A fresh clone starts from the committed parameter
@@ -31,6 +31,18 @@ snapshot (`data/snapshot/curve_params.csv`) and the data-quality exclusion list
 it adds the days since the snapshot. A repeated update with no new ECB data adds no rows and no files.
 `uv run python scripts/checks.py` recomputes the ECB consistency check and the P&L-explain figure below. Raw downloads (`data/raw/`) and the database (`data/eurorisk.sqlite`) are rebuilt and
 not committed. Everything is set in one file, [config.toml](config.toml).
+
+## Website explorer
+
+The same results as a public page: a daily risk note generated from the data (reading-column layout,
+D17) — pick a date to see the curve, the key-rate risk, and whether the next day's loss stayed inside
+the VaR. Plain JavaScript and SVG, no framework, no server; it reads JSON exported from the database.
+
+```bash
+make site                                        # export site/data/ from the database
+uv run python -m http.server -d site 8600        # local preview on http://localhost:8600
+uv run python tools/export_site.py --to <site>/public/eurorisk-app   # synchronized copy for the website
+```
 
 ## Results
 
