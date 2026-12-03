@@ -12,10 +12,12 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 PARAM_COLS = ["beta0", "beta1", "beta2", "beta3", "tau1", "tau2"]
 SNAPSHOT_FILE = "curve_params.csv"
+EXCLUSIONS_FILE = "quality_exclusions.csv"  # D13 list, committed with the snapshot
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS raw_downloads (
@@ -254,6 +256,29 @@ def upsert_ecb_rates(conn: sqlite3.Connection, rates: pd.DataFrame, *, download_
     return len(rows)
 
 
+def count_param_changes(conn: sqlite3.Connection, wide: pd.DataFrame) -> int:
+    """Rows of ``wide`` that are new or differ from the stored Svensson parameters."""
+    if wide.empty:
+        return 0
+    old = pd.read_sql("SELECT date, curve_id, " + ", ".join(PARAM_COLS) + " FROM curve_params "
+                      "WHERE date >= ?", conn, params=(wide["date"].min(),))
+    m = wide.merge(old, on=["date", "curve_id"], how="left", suffixes=("", "_old"))
+    same = np.ones(len(m), dtype=bool)
+    for c in PARAM_COLS:
+        same &= (m[c] == m[f"{c}_old"]).to_numpy()
+    return int((~same).sum())
+
+
+def count_rate_changes(conn: sqlite3.Connection, rates: pd.DataFrame) -> int:
+    """Rows of ``rates`` that are new or differ from the stored published rates."""
+    if rates.empty:
+        return 0
+    old = pd.read_sql("SELECT date, curve_id, kind, tenor_y, rate_pct AS old FROM ecb_rates WHERE date >= ?",
+                      conn, params=(rates["date"].min(),))
+    m = rates.merge(old, on=["date", "curve_id", "kind", "tenor_y"], how="left")
+    return int((m["rate_pct"] != m["old"]).sum())
+
+
 def read_curve_params(conn: sqlite3.Connection, curve_id: str | None = None) -> pd.DataFrame:
     sql = "SELECT date, curve_id, " + ", ".join(PARAM_COLS) + " FROM curve_params"
     args: tuple = ()
@@ -291,3 +316,18 @@ def load_snapshot(conn: sqlite3.Connection, snapshot_dir: Path) -> int:
     n = upsert_curve_params(conn, wide, source="snapshot", download_id=None)
     conn.commit()
     return n
+
+
+def export_quality_exclusions(excl: pd.DataFrame, snapshot_dir: Path) -> Path:
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    path = snapshot_dir / EXCLUSIONS_FILE
+    excl[["date", "curve_id", "max_abs_err_bp"]].to_csv(path, index=False, float_format="%.6f",
+                                                        lineterminator="\n")
+    return path
+
+
+def read_quality_exclusions(snapshot_dir: Path) -> pd.DataFrame | None:
+    path = snapshot_dir / EXCLUSIONS_FILE
+    if not path.exists():
+        return None
+    return pd.read_csv(path, dtype={"date": str, "curve_id": str})

@@ -13,19 +13,23 @@ from eurorisk import db, ecb
 PARAM_COLS = ["beta0", "beta1", "beta2", "beta3", "tau1", "tau2"]
 
 
-def _fake_fetch_from(sample: bytes):
-    """Return a fetcher that serves the fixture rows whose DATA_TYPE_FM appears in the requested key."""
+def _fake_fetch_from(sample: bytes, extra_rows: list[str] | None = None):
+    """A fake ECB: serves the fixture rows whose DATA_TYPE_FM is in the requested key and whose
+    TIME_PERIOD is on or after startPeriod, as the real API does."""
     header, *rows = sample.decode().splitlines()
+    rows = rows + (extra_rows or [])
     calls = []
 
     def fetch(url: str, params: dict) -> bytes:
         calls.append((url, dict(params)))
         key = unquote(url.rsplit("/", 1)[1])
         types = set(key.split(".")[-1].split("+"))
-        keep = [r for r in rows if r.split(",")[7] in types]
+        start = params.get("startPeriod", "0000-00-00")
+        keep = [r for r in rows if r.split(",")[7] in types and r.split(",")[8] >= start]
         return ("\n".join([header, *keep]) + "\n").encode()
 
     fetch.calls = calls
+    fetch.rows = rows
     return fetch
 
 
@@ -64,22 +68,42 @@ def test_params_wide_drops_incomplete_dates(ecb_sample_long):
 
 
 def test_update_twice_is_idempotent(cfg, ecb_sample_bytes):
+    """A repeated update (same day or later, no new ECB data) changes nothing: no new values, no new
+    raw files, no new raw_downloads rows - although its overlap query returns different bytes."""
     fetch = _fake_fetch_from(ecb_sample_bytes)
     with db.connect(cfg.db) as conn:
         first = ecb.update(cfg, conn, fetch=fetch, today=date(2026, 12, 3))
         counts1 = db.table_counts(conn)
+        params1 = db.read_curve_params(conn)
         files1 = sorted(p.name for p in cfg.raw_dir.rglob("*.csv"))
         second = ecb.update(cfg, conn, fetch=fetch, today=date(2026, 12, 3))
-        counts2 = db.table_counts(conn)
-        files2 = sorted(p.name for p in cfg.raw_dir.rglob("*.csv"))
+        third = ecb.update(cfg, conn, fetch=fetch, today=date(2026, 12, 4))
+        counts3 = db.table_counts(conn)
+        params3 = db.read_curve_params(conn)
+        files3 = sorted(p.name for p in cfg.raw_dir.rglob("*.csv"))
 
     assert counts1["curve_params"] == 10
     assert counts1["ecb_rates"] == 5 * 2 * (6 + 4)  # config asks SR 1Y..30Y (no 3M) and 4 PY
     assert counts1["raw_downloads"] == 3
-    assert counts2 == counts1
-    assert files2 == files1
     assert set(first.values()) == {"stored"}
-    assert set(second.values()) == {"unchanged"}
+    assert set(second.values()) == set(third.values()) == {"unchanged"}
+    assert counts3 == counts1 and files3 == files1
+    pd.testing.assert_frame_equal(params1, params3)
+
+
+def test_new_ecb_day_is_stored_with_its_raw_file(cfg, ecb_sample_bytes):
+    fetch = _fake_fetch_from(ecb_sample_bytes)
+    with db.connect(cfg.db) as conn:
+        ecb.update(cfg, conn, fetch=fetch, today=date(2026, 12, 3))
+        # the ECB publishes 2026-12-03: copy the 2026-12-02 rows with a new date and a small change
+        new = [r.replace("2026-12-02", "2026-12-03") for r in fetch.rows if ",2026-12-02," in r]
+        new = [",".join(r.split(",")[:9] + [str(float(r.split(",")[9]) + 0.001)]) for r in new]
+        fetch2 = _fake_fetch_from(ecb_sample_bytes, extra_rows=new)
+        status = ecb.update(cfg, conn, fetch=fetch2, today=date(2026, 12, 4))
+        counts = db.table_counts(conn)
+    assert set(status.values()) == {"stored"}
+    assert counts["curve_params"] == 12 and counts["raw_downloads"] == 6
+    assert {p.parent.name for p in cfg.raw_dir.rglob("*.csv")} == {"2026-12-03", "2026-12-04"}
 
 
 def test_update_starts_from_last_date_minus_overlap(cfg, ecb_sample_bytes):
@@ -120,12 +144,15 @@ def test_download_retries_then_succeeds():
     assert out == b"KEY,FREQ\n"
 
 
-def test_download_404_means_no_new_data():
+def test_download_404_is_an_error():
+    """The ECB answers 404 'No Series was returned' for a mistyped key. With the 10-day overlap a
+    correct key always returns data, so 404 must fail loudly, not read as 'no new data'."""
     class Session:
         def get(self, *a, **k):
-            return type("R", (), {"status_code": 404, "content": b"No Results Found"})()
+            return type("R", (), {"status_code": 404, "content": b'{"detail":"No Series was returned"}'})()
 
-    assert ecb.download("u", {}, timeout=1, retries=3, session=Session(), sleep=lambda s: None) == b""
+    with pytest.raises(RuntimeError, match="404"):
+        ecb.download("u", {}, timeout=1, retries=3, session=Session(), sleep=lambda s: None)
 
 
 def test_download_gives_up_after_retries():
@@ -148,3 +175,13 @@ def test_snapshot_round_trip(cfg, ecb_sample_bytes, tmp_path):
         restored = db.read_curve_params(conn2)
     assert n == 10
     pd.testing.assert_frame_equal(original[PARAM_COLS], restored[PARAM_COLS], rtol=0, atol=0)
+
+
+def test_config_rejects_conventions_that_are_not_implemented(tmp_path):
+    from eurorisk.config import DEFAULT_CONFIG, load_config
+
+    text = DEFAULT_CONFIG.read_text().replace('calendar = "TARGET"', 'calendar = "NYSE"')
+    bad = tmp_path / "config.toml"
+    bad.write_text(text)
+    with pytest.raises(ValueError, match="calendar"):
+        load_config(bad)

@@ -1,8 +1,9 @@
 """Fetch the ECB euro-area yield curve dataset (YC) from the ECB Data Portal SDMX REST API.
 
-Every download is stored as a raw CSV file under ``raw_dir/<fetch date>/`` and recorded with its
-sha256 in ``raw_downloads``. A download whose checksum is already known changes nothing, so a
-second run on the same day is a no-op (idempotent update).
+Every download that brings new or changed values is stored as a raw CSV file under
+``raw_dir/<fetch date>/`` and recorded with its sha256 in ``raw_downloads``. A download whose checksum
+is already known, or whose values all equal the stored ones, changes nothing: a repeated update with no
+new ECB data adds no rows and no files (idempotent update).
 
 Verified series keys (2026-12-03), dataset YC:
     B.U2.EUR.4F.{G_N_A|G_N_C}.SV_C_YM.{BETA0..BETA3, TAU1, TAU2}   Svensson parameters
@@ -78,9 +79,11 @@ def download(
     session: requests.Session | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> bytes:
-    """GET an SDMX CSV. Returns b"" when the ECB has no data for the query (HTTP 404).
+    """GET an SDMX CSV.
 
-    The API sometimes answers with an empty body or a 5xx; retry with exponential back-off.
+    The API sometimes answers with an empty body or a 5xx: retry with exponential back-off.
+    HTTP 404 ("No Series was returned") means the key matches no series - a configuration error,
+    since the 10-day overlap of every query always contains published days - so it fails at once.
     """
     s = session or requests.Session()
     last: object = None
@@ -88,7 +91,8 @@ def download(
         try:
             r = s.get(url, params=params, headers={"Accept": "text/csv"}, timeout=timeout)
             if r.status_code == 404:
-                return b""
+                detail = r.content[:200].decode(errors="replace")
+                raise RuntimeError(f"ECB returned 404 for {url}: no series matches this key ({detail})")
             if r.status_code == 200 and r.content.startswith(b"KEY,"):
                 return r.content
             last = f"HTTP {r.status_code}, {len(r.content)} bytes"
@@ -196,6 +200,12 @@ def update(
             status[group] = "unchanged"
             continue
         long = parse_csv(content)
+        frame = params_wide(long) if group == "params" else rates_long(long)
+        changed = (db.count_param_changes(conn, frame) if group == "params"
+                   else db.count_rate_changes(conn, frame))
+        if changed == 0:  # e.g. the overlap window again: same values, new bytes
+            status[group] = "unchanged"
+            continue
         path = save_raw(content, cfg.raw_dir, today, f"{group}_from_{start.isoformat()}")
         download_id = db.record_download(
             conn,
@@ -207,10 +217,10 @@ def update(
             n_rows=len(long),
         )
         if group == "params":
-            db.upsert_curve_params(conn, params_wide(long), source="ecb_api", download_id=download_id)
+            db.upsert_curve_params(conn, frame, source="ecb_api", download_id=download_id)
         else:
-            db.upsert_ecb_rates(conn, rates_long(long), download_id=download_id)
+            db.upsert_ecb_rates(conn, frame, download_id=download_id)
         conn.commit()
         status[group] = "stored"
-        log.info("%s: stored %d rows from %s (%s)", group, len(long), start, path.name)
+        log.info("%s: %d new or changed values from %s (%s)", group, changed, start, path.name)
     return status
