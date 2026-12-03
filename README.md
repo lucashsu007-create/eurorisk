@@ -22,12 +22,14 @@ Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 and the depen
 ```bash
 make all     # fetch new ECB days, rebuild every table (about 30 s from a fresh clone)
 make app     # Streamlit dashboard on http://localhost:8501
-make test    # 113 tests, offline
+make test    # 119 tests, offline
 ```
 
 `make all` runs `eurorisk update` then `eurorisk build`. A fresh clone starts from the committed parameter
-snapshot (`data/snapshot/curve_params.csv`), so it also works offline; with a network it adds the days
-since the snapshot. Raw downloads (`data/raw/`) and the database (`data/eurorisk.sqlite`) are rebuilt and
+snapshot (`data/snapshot/curve_params.csv`) and the data-quality exclusion list
+(`data/snapshot/quality_exclusions.csv`), so it also works offline with the same results; with a network
+it adds the days since the snapshot. A repeated update with no new ECB data adds no rows and no files.
+`uv run python scripts/checks.py` recomputes the ECB consistency check and the P&L-explain figure below. Raw downloads (`data/raw/`) and the database (`data/eurorisk.sqlite`) are rebuilt and
 not committed. Everything is set in one file, [config.toml](config.toml).
 
 ## Results
@@ -78,7 +80,8 @@ The ECB publishes both the Svensson parameters and the spot rates they imply. Eu
 two every day. Over all 68,244 published spot rates, every day matches within 0.01 bp — except
 **23 June 2022** on the AAA curve, where the published parameters miss the ECB's own 30-year spot rate by
 5.6 bp. Kept in, that day would create two false 30-year moves (about −13 bp, then +10 bp) in the P&L, the
-backtest and 500 days of VaR scenarios. A data-quality rule (threshold 0.1 bp) drops it (D13).
+backtest and 500 days of VaR scenarios. A data-quality rule (threshold 0.1 bp) drops it (D13). The list of
+dropped dates is committed with the snapshot, so a build without the published spot rates drops it too.
 
 ## Design
 
@@ -96,9 +99,9 @@ ECB SDMX API ──> data/raw/<date>/*.csv + sha256 ──> SQLite (curve_params
 
 | Module | Role |
 |---|---|
-| `ecb.py` | SDMX fetch with retries; raw file + sha256 per download; a known checksum changes nothing (idempotent) |
+| `ecb.py` | SDMX fetch with retries; raw file + sha256 for each download that brings new or changed values; otherwise nothing changes (idempotent); 404 = wrong key, an error |
 | `db.py` | SQLite schema, upserts, the CSV snapshot |
-| `quality.py` | rebuilt zero rates vs ECB-published spot rates (D13) |
+| `quality.py` | rebuilt zero rates vs ECB-published spot rates; the exclusion list kept with the snapshot (D13) |
 | `curve.py` | Svensson zero rates, discount factors, parallel / key-rate / scenario shifts |
 | `dates.py` | TARGET calendar (Easter rule), date rolls, schedules, ACT/ACT ICMA, 30/360, ACT/360 |
 | `instruments.py`, `pricing.py` | bond and swap, par coupon / par swap rate, dirty/clean/accrued |
@@ -133,7 +136,7 @@ ECB SDMX API ──> data/raw/<date>/*.csv + sha256 ──> SQLite (curve_params
 
 ## Tests
 
-`make test` runs 113 tests offline (a 5-date ECB fixture and seeded synthetic histories). The five
+`make test` runs 119 tests offline (a 5-date ECB fixture and seeded synthetic histories). The five
 required by the brief:
 
 | Requirement | Test |
@@ -144,9 +147,12 @@ required by the brief:
 | Curve reproduces ECB spot rates | `test_curve.py::test_curve_reproduces_ecb_spot_rates` (5 dates × 2 curves × 7 tenors, 1e-6 pp) |
 | VaR uses only data before each date | `test_var.py::test_var_uses_no_data_after_its_date` (rewrites every curve after t; VaR(t) unchanged) |
 
-Others cover the TARGET calendar, day counts, key rates summing to DV01, the idempotent update, retries,
-the data-quality rule, the roll over missing ECB days, Kupiec against scipy's binomial likelihood ratio,
-Christoffersen edge cases, and a dashboard smoke test.
+Others cover the TARGET calendar, day counts, key rates summing to DV01, the idempotent update (with a
+fake ECB that honours `startPeriod`), retries and 404s, the data-quality rule online and offline, the roll
+over missing ECB days, cash paid between dates, the sign and size of P&L for a +1 bp move, Kupiec against
+scipy's binomial likelihood ratio, Christoffersen edge cases, unsupported config values, and a dashboard
+smoke test. The par-bond test is partly algebraic (the par coupon and the price share the schedule code);
+the hand-computed coupon and accrued-interest tests check that code independently.
 
 ## Assumptions and limitations
 
@@ -184,7 +190,7 @@ series `YC.B.U2.EUR.4F.{G_N_A,G_N_C}.SV_C_YM.*`. ECB statistics may be reused pr
 the source ([ECB copyright notice](https://www.ecb.europa.eu/services/disclaimer/html/index.en.html)).
 **Changes made by EuroRisk:** zero rates, prices, risk figures and VaR are computed from the ECB's Svensson
 parameters; one AAA date (2022-06-23) is excluded by the data-quality rule. The committed snapshot holds the
-parameters as published.
+parameters as published, and `quality_exclusions.csv` lists the excluded date with its error.
 
 ## License
 

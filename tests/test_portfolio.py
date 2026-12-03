@@ -10,7 +10,16 @@ import pytest
 from eurorisk import dates as dt
 from eurorisk.config import load_config
 from eurorisk.curve import Curve, SvenssonParams
-from eurorisk.portfolio import flow_table, last_target_day, roll_dates, strike, value_held
+from eurorisk.instruments import FixedBond
+from eurorisk.portfolio import (
+    cash_between,
+    flow_table,
+    last_target_day,
+    roll_dates,
+    stacked_flows,
+    strike,
+    value_held,
+)
 from eurorisk.pricing import bond_quotes, instrument_pv
 
 CFG = load_config()
@@ -86,3 +95,19 @@ def test_value_held_portfolio_shapes():
     v = value_held(held, date(2026, 12, 2), CURVE, CFG.key_tenors_y)
     assert v.pv.shape == (5,) and v.kr01.shape == (5, 4)
     assert np.isfinite(v.pv).all()
+
+
+def test_cash_paid_between_dates_leaves_pv_and_enters_pnl():
+    """A coupon paid in (t0, t1] drops out of the PV and must come back as cash (daily roll or a
+    longer holding period would hit this path)."""
+    bond = FixedBond("X", 1_000_000, 0.04, date(2024, 6, 5), date(2027, 6, 5))
+    held = [flow_table(bond)]
+    t0, t1 = date(2025, 6, 4), date(2025, 6, 6)  # the 2025-06-05 coupon is paid in between
+    assert cash_between(held, t0, t1) == pytest.approx(40_000.0)
+    assert cash_between(held, date(2025, 6, 6), date(2025, 6, 9)) == 0.0
+    flat = Curve(SvenssonParams(0.0, 0.0, 0.0, 0.0, 1.0, 1.0))  # zero rates: PV = sum of flows
+    pv0 = value_held(held, t0, flat, CFG.key_tenors_y).pv.sum()
+    pv1 = value_held(held, t1, flat, CFG.key_tenors_y).pv.sum()
+    assert pv1 + cash_between(held, t0, t1) - pv0 == pytest.approx(0.0)
+    tau, amt = stacked_flows(held, t1)
+    assert amt.sum() == pytest.approx(pv1)

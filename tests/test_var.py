@@ -54,7 +54,10 @@ def test_var_uses_no_data_after_its_date(small_cfg):
     b_upto = b[b["date"] <= t_cut].set_index(["date", "window"])
     assert len(a_upto) > 100
     pd.testing.assert_series_equal(a_upto["var_99"], b_upto["var_99"], check_exact=True)
-    assert (a["scenarios_to"] <= a["date"]).all()
+    # the oldest scenario ends w-1 data days before t, the newest on t itself
+    dates = list(params["date"])
+    for row in a.itertuples():
+        assert dates.index(row.scenarios_from) == dates.index(row.date) - row.window + 1
     # the realised next-day P&L before t is also unchanged; only the day of t looks at t+1
     before = a["date"] < t_cut
     pd.testing.assert_series_equal(a.loc[before, "pnl_next"].reset_index(drop=True),
@@ -71,7 +74,7 @@ def test_windows_start_when_enough_history(small_cfg):
     first = r.groupby("window")["date"].min()
     dates = list(params["date"])
     for w in (20, 40, 60):
-        assert dates.index(first[w]) >= w  # w daily changes need w+1 curves
+        assert dates.index(first[w]) == w  # w daily changes need w+1 curves: no earlier, no later
 
 
 def test_constant_curve_gives_carry_only_pnl(small_cfg):
@@ -85,3 +88,18 @@ def test_constant_curve_gives_carry_only_pnl(small_cfg):
     assert np.allclose(r40["var_99"], -r40["carry"], rtol=0, atol=1e-6)
     # (exceedance is not asserted: P&L and -VaR tie exactly here, and BLAS rounding of ~1e-10 EUR
     # decides a tie; real curve moves never tie)
+
+
+def test_parallel_rise_of_one_bp_loses_about_dv01(small_cfg):
+    """Sign and size of the realised P&L: if every zero rate rises 1 bp overnight, the book loses
+    about its DV01 (plus the day's carry). beta0 shifts all maturities equally."""
+    params = synthetic_params(80, seed=small_cfg.seed)
+    params[["beta0", "beta1", "beta2", "beta3"]] = [2.0, -1.0, 1.0, 1.5]
+    jump = 60
+    params.loc[jump:, "beta0"] += 0.01  # +1 bp from day 60 on
+    r = build_history(small_cfg, params)["risk_results"]
+    r = r[r["window"] == 40].set_index("date")
+    t = params["date"].iloc[jump - 1]
+    expected = r.loc[t, "carry"] - r.loc[t, "dv01"]
+    assert r.loc[t, "pnl_next"] == pytest.approx(expected, rel=2e-3)
+    assert r.loc[t, "pnl_next"] < 0
