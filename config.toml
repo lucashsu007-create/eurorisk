@@ -33,7 +33,8 @@ calendar = "TARGET"
 business_day_rule = "modified_following"
 settlement_days = 2                  # bonds T+2 settlement, swaps T+2 spot start
 bond_coupon_freq = 1                 # euro government bonds: annual coupons
-bond_day_count = "ACT/ACT-ICMA"
+bond_day_count = "ACT/ACT-ICMA"      # the only bond day count implemented
+bond_pay_rule = "following"          # bond coupon dates unadjusted for accrual, paid on the next TARGET day
 swap_fixed_freq = 1
 swap_fixed_day_count = "30/360"
 swap_float_freq = 2                  # 6M EURIBOR, single curve
@@ -74,7 +75,6 @@ notional = 15_000_000
 direction = "pay_fixed"              # D4: pay fixed, fixed notional (partial hedge)
 
 [risk]
-bump_bp = 1.0
 key_tenors_y = [2, 5, 10, 30]        # D8: triangular zero-rate bumps, flat outside 2y and 30y
 
 [var]
@@ -85,7 +85,7 @@ scenario_grid_y = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30]
 carry = true                         # D9: P&L and scenarios both age one business day
 
 [backtest]
-alpha = 0.05
+alpha = 0.05                         # test level for pass / reject (dashboard)
 periods = [                          # D10: full history plus sub-periods
     { name = "2006-07 pre-crisis", start = "2006-01-01", end = "2007-12-31" },
     { name = "2008-09 financial crisis", start = "2008-01-01", end = "2009-12-31" },

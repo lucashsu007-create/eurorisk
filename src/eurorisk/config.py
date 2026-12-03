@@ -36,6 +36,7 @@ class Conventions:
     settlement_days: int
     bond_coupon_freq: int
     bond_day_count: str
+    bond_pay_rule: str
     swap_fixed_freq: int
     swap_fixed_day_count: str
     swap_float_freq: int
@@ -70,7 +71,6 @@ class Config:
     conventions: Conventions
     roll: str
     positions: tuple[PositionSpec, ...]
-    bump_bp: float
     key_tenors_y: tuple[float, ...]
     confidence: float
     window: int
@@ -125,7 +125,6 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
         conventions=conv,
         roll=raw["portfolio"]["roll"],
         positions=positions,
-        bump_bp=float(raw["risk"]["bump_bp"]),
         key_tenors_y=tuple(float(k) for k in raw["risk"]["key_tenors_y"]),
         confidence=float(raw["var"]["confidence"]),
         window=int(raw["var"]["window"]),
@@ -139,7 +138,27 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
     return cfg
 
 
+SUPPORTED = {
+    "calendar": {"TARGET"},
+    "business_day_rule": {"following", "modified_following", "unadjusted"},
+    "bond_pay_rule": {"following", "modified_following", "unadjusted"},
+    "bond_day_count": {"ACT/ACT-ICMA"},
+    "swap_fixed_day_count": {"30/360", "ACT/360", "ACT/365F"},
+    "swap_float_day_count": {"30/360", "ACT/360", "ACT/365F"},
+}
+
+
 def _validate(cfg: Config) -> None:
+    for field, allowed in SUPPORTED.items():
+        value = getattr(cfg.conventions, field)
+        if value not in allowed:
+            msg = f"conventions.{field} = {value!r} is not implemented; use one of {sorted(allowed)}"
+            raise ValueError(msg)
+    for field in ("bond_coupon_freq", "swap_fixed_freq", "swap_float_freq"):
+        if 12 % getattr(cfg.conventions, field):
+            raise ValueError(f"conventions.{field} must divide 12")
+    if not 0.0 < cfg.alpha < 0.5:
+        raise ValueError("backtest.alpha must be in (0, 0.5)")
     if cfg.pricing_curve not in cfg.ecb.curves:
         raise ValueError(f"pricing_curve {cfg.pricing_curve!r} is not in ecb.curves")
     if cfg.roll not in ("monthly", "daily"):

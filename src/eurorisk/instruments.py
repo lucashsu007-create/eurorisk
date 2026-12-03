@@ -110,10 +110,10 @@ def new_bond(position_id: str, tenor_y: int, notional: float, trade_date: date, 
     settle = dates.add_business_days(trade_date, conv.settlement_days)
     maturity = dates.add_months(settle, 12 * tenor_y)
     proto = FixedBond(f"{position_id}_{trade_date:%Y%m%d}", notional, 0.0, settle, maturity,
-                      conv.bond_coupon_freq, "following", position_id)
+                      conv.bond_coupon_freq, conv.bond_pay_rule, position_id)
     coupon = bond_par_coupon(proto, curve, trade_date, conv)
     return FixedBond(proto.instrument_id, notional, coupon, settle, maturity, conv.bond_coupon_freq,
-                     "following", position_id)
+                     conv.bond_pay_rule, position_id)
 
 
 def new_swap(position_id: str, tenor_y: int, notional: float, direction: str, trade_date: date,

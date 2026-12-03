@@ -222,8 +222,10 @@ bt = data["backtest"][data["backtest"]["window"] == window].copy()
 if bt.empty:
     st.info("No backtest rows for this window.")
 else:
+    alpha = load_config().alpha
+
     def verdict(p: float) -> str:
-        return f"{p:.4f} reject" if p < 0.05 else f"{p:.4f} pass"
+        return f"{p:.4f} reject" if p < alpha else f"{p:.4f} pass"
 
     show = pd.DataFrame({
         "Period": bt["period"],
@@ -237,7 +239,7 @@ else:
     })
     st.dataframe(show, hide_index=True, width="stretch")
     st.caption("Kupiec: is the number of exceedances right for 1%? Christoffersen: do they cluster? "
-               "Conditional coverage: both at once. Reject at the 5% level. "
+               f"Conditional coverage: both at once. Reject at the {alpha:.0%} level. "
                "'Common' uses only days where every window has a VaR, so windows compare like with like.")
 
 # --------------------------------------------------------------------------- footer
